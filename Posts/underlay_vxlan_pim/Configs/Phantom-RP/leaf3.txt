@@ -9,10 +9,14 @@ vdc LEAF-3 id 1
   limit-resource m4route-mem minimum 58 maximum 58
   limit-resource m6route-mem minimum 8 maximum 8
 
+cfs eth distribute
 nv overlay evpn
 feature ospf
 feature bgp
 feature pim
+feature vn-segment-vlan-based
+feature lacp
+feature vpc
 feature nv overlay
 
 username admin password 5 $5$BOpDUUpo$xzEQuj6wCfjYet2YRigHTwc6OD3smLzPTfk.wvAQJc
@@ -27,19 +31,48 @@ rmon event 3 description ERROR(3) owner PMON@ERROR
 rmon event 4 description WARNING(4) owner PMON@WARNING
 rmon event 5 description INFORMATION(5) owner PMON@INFO
 
+ip pim rp-address 218.0.0.1 group-list 239.0.0.100/32 bidir
 ip pim rp-address 218.0.1.1 group-list 239.0.0.200/32 bidir
 ip pim ssm range 232.0.0.0/8
-vlan1, 200
-vlan 200
+vlan 1,10,1000,2000
+vlan 10
+  name VNI_101010
+  vn-segment 101010
+vlan 1000
+  name VNI_101000
+  vn-segment 101000
+vlan 2000
   name VNI_200010
   vn-segment 200010
 
 vrf context management
+vpc domain 200
+  peer-switch
+  role priority 100
+  peer-keepalive destination 1.1.1.1 source 1.1.1.0
+  peer-gateway
+  auto-recovery
+  ip arp synchronize
+
+interface port-channel4
+  switchport mode trunk
+  switchport trunk allowed vlan 1000
+  vpc 4
+
+interface port-channel120
+  description vPC_Peer-Link
+  switchport mode trunk
+  spanning-tree port type network
+  vpc peer-link
 
 interface nve1
   no shutdown
   host-reachability protocol bgp
   source-interface loopback0
+  member vni 101000
+    mcast-group 239.0.0.100
+  member vni 101010
+    mcast-group 239.0.0.100
   member vni 200010
     mcast-group 239.0.0.200
 
@@ -62,16 +95,23 @@ interface Ethernet1/2
   no shutdown
 
 interface Ethernet1/3
+  description vPC_Peer-Link
+  switchport mode trunk
+  spanning-tree port type network
+  channel-group 120 mode active
 
 interface Ethernet1/4
 
 interface Ethernet1/5
 
 interface Ethernet1/6
-  switchport mode access
-  switchport access vlan 200
+  switchport mode trunk
 
 interface Ethernet1/7
+  switchport mode trunk
+  switchport trunk allowed vlan 1000
+  spanning-tree port type network
+  channel-group 4 mode active
 
 interface Ethernet1/8
 
@@ -189,9 +229,11 @@ interface Ethernet1/64
 
 interface mgmt0
   vrf member management
+  ip address 1.1.1.0/31
 
 interface loopback0
   ip address 125.0.0.3/32
+  ip address 125.0.0.34/32 secondary
   ip router ospf underlay area 0.0.0.0
   ip pim sparse-mode
 line console
@@ -212,8 +254,3 @@ router bgp 65001
     address-family l2vpn evpn
       send-community
       send-community extended
-evpn
-  vni 200010 l2
-    rd auto
-    route-target import auto
-    route-target export auto
